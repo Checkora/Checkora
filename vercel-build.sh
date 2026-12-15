@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 mkdir -p public
 echo '' > public/placeholder.html
 
