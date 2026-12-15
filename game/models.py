@@ -131,6 +131,9 @@ class UserProgress(models.Model):
         super().save(*args, **kwargs)
 
 
+PROVISIONAL_GAME_LIMIT = 30
+
+
 class PlayerRating(models.Model):
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
@@ -165,7 +168,7 @@ class PlayerRating(models.Model):
 
     @property
     def is_provisional(self):
-        return self.games_played < 30
+        return self.games_played < PROVISIONAL_GAME_LIMIT
 
     class Meta:
         constraints = [
