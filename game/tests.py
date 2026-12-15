@@ -3969,21 +3969,37 @@ class EloRatingSystemTest(TestCase):
 
     def test_provisional_rating_and_is_provisional(self):
         from game.rating_service import calculate_rating_change
-        from game.models import PlayerRating
+        from game.models import PlayerRating, PROVISIONAL_GAME_LIMIT
 
-        # Under 30 games: K should be 32 (provisional)
-        self.assertEqual(calculate_rating_change("win", 1200, 1200, games_played=10), 16)
+        # Under threshold games: K should be 32 (provisional)
+        self.assertEqual(calculate_rating_change("win", 1200, 1200, games_played=PROVISIONAL_GAME_LIMIT - 20), 16)
 
-        # 30 or more games: K should be 16 (established)
-        self.assertEqual(calculate_rating_change("win", 1200, 1200, games_played=30), 8)
+        # threshold or more games: K should be 16 (established)
+        self.assertEqual(calculate_rating_change("win", 1200, 1200, games_played=PROVISIONAL_GAME_LIMIT), 8)
 
         # Verify PlayerRating is_provisional property
         rating, _ = PlayerRating.objects.get_or_create(user=self.user)
-        rating.games_played = 5
+        rating.games_played = PROVISIONAL_GAME_LIMIT - 25
         self.assertTrue(rating.is_provisional)
 
-        rating.games_played = 30
+        rating.games_played = PROVISIONAL_GAME_LIMIT
         self.assertFalse(rating.is_provisional)
+
+    def test_update_player_rating_established_uses_k16(self):
+        from game.views import update_player_rating
+        from game.models import PlayerRating, PROVISIONAL_GAME_LIMIT
+
+        rating, _ = PlayerRating.objects.get_or_create(user=self.user)
+        # established player: PROVISIONAL_GAME_LIMIT games played
+        PlayerRating.objects.filter(user=self.user).update(
+            games_played=PROVISIONAL_GAME_LIMIT, wins=PROVISIONAL_GAME_LIMIT
+        )
+        rating.refresh_from_db()
+
+        # win vs pvp default (1200) with k=16: round(16 * 0.5) = 8
+        update_player_rating(self.user, "white", "white", mode="pvp")
+        rating.refresh_from_db()
+        self.assertEqual(rating.rating, 1208)
 
     def test_record_game_result_resolves_difficulty_from_session(self):
         from game.views import record_game_result

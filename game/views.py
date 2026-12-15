@@ -134,7 +134,14 @@ def update_player_rating(user, winner, player_color, mode="pvp", difficulty="med
     )
 
     old_rating = rating.rating
-    opponent_rating = AI_RATINGS.get((difficulty or "medium").lower(), 1200) if mode == "ai" else 1200
+    if not isinstance(difficulty, str):
+        difficulty = "medium"
+    else:
+        difficulty = difficulty.lower()
+    if difficulty not in AI_RATINGS:
+        difficulty = "medium"
+
+    opponent_rating = AI_RATINGS.get(difficulty, 1200) if mode == "ai" else 1200
 
     if winner == "draw":
         result = "draw"
@@ -333,6 +340,12 @@ def new_game(request):
 
     mode = data.get('mode', 'pvp')
     difficulty = data.get('difficulty', 'medium')
+    if not isinstance(difficulty, str):
+        difficulty = 'medium'
+    else:
+        difficulty = difficulty.lower()
+    if difficulty not in AI_RATINGS:
+        difficulty = 'medium'
     fen = data.get('fen')
     time_limit_raw = data.get('time_limit', 600)
     increment_raw = data.get('increment', 0)
@@ -577,9 +590,10 @@ def ai_move(request):
     # in analyze_game_view.
     window = getattr(settings, 'AI_MOVE_RATE_WINDOW_SECONDS', 60)
     ip = get_client_ip(request)
+    ip_limit = getattr(settings, 'AI_MOVE_IP_MAX_REQUESTS', 240)
     ip_key = get_ai_move_rate_ip_key(ip)
-    ip_count = increment_counter(ip_key, timeout=window)
-    if ip_count > getattr(settings, 'AI_MOVE_IP_MAX_REQUESTS', 240):
+    ip_count = increment_counter(ip_key, timeout=window, threshold=ip_limit + 1)
+    if ip_count > ip_limit:
         response = JsonResponse(
             {'error': 'Too many AI move requests. Please try again shortly.'},
             status=429,
@@ -587,9 +601,10 @@ def ai_move(request):
         response['Retry-After'] = str(window)
         return response
     if request.user.is_authenticated:
+        user_limit = getattr(settings, 'AI_MOVE_USER_MAX_REQUESTS', 120)
         user_key = get_ai_move_rate_user_key(request.user.id)
-        user_count = increment_counter(user_key, timeout=window)
-        if user_count > getattr(settings, 'AI_MOVE_USER_MAX_REQUESTS', 120):
+        user_count = increment_counter(user_key, timeout=window, threshold=user_limit + 1)
+        if user_count > user_limit:
             response = JsonResponse(
                 {'error': 'Too many AI move requests. Please try again shortly.'},
                 status=429,
@@ -834,7 +849,7 @@ def resign_game(request):
         try:
             data = json.loads(request.body)
             resigning_player = data.get('resigning_player')
-        except (json.JSONDecodeError, TypeError):
+        except (json.JSONDecodeError, TypeError, AttributeError):
             pass
 
         if resigning_player not in ('white', 'black'):
